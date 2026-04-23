@@ -16,8 +16,8 @@ def main():
 
     # Load environment variables from .env file
     load_dotenv()
-    project_endpoint = "https://ai-103-foundry-resource.services.ai.azure.com/api/projects/ai-103-foundry-project"
-    model_deployment = "gpt-5.4"
+    project_endpoint = "https://ai-103-demo-res.services.ai.azure.com/api/projects/ai-103-demo-proj"
+    model_deployment = "gpt-5.4-model"
 
     # Connect to the project client
     credential = DefaultAzureCredential()
@@ -129,32 +129,30 @@ def main():
             print("Exiting chat.")
             break
 
-        # Send a prompt to the agent
-        openai_client.conversations.items.create(
-            conversation_id=conversation.id,
-            items=[{"type": "message", "role": "user", "content": user_input}],
-        )
-
+        # Send the user message as input, then empty string on subsequent function-call loops
+        next_input = user_input
         while True:
             # Retrieve the agent's response, which may include function calls
             response = openai_client.responses.create(
                 conversation=conversation.id,
+                input=next_input,
                 extra_body={"agent_reference": {
                     "name": agent.name, "type": "agent_reference"}},
             )
             # Check the run status for failures
             if response.status == "failed":
                 print(f"Response failed: {response.error}")
+                break
 
-            if response.output[0].type == "message":
-                print(f"AGENT: {response.output[0].content[0].text}")
-                break;
-            
-            # Process function calls
+            # Check if any output item is a final message (may not be at index 0)
+            if response.output_text:
+                print(f"AGENT: {response.output_text}")
+                break
+
+            # Process function calls and accumulate results for the next call
+            function_call_results = []
             for item in response.output:
                 if item.type == "function_call":
-                    # Retrieve the matching function tool
-                    function_name = item.name
                     result = None
                     if item.name == "next_visible_event":
                         result = next_visible_event(
@@ -166,16 +164,19 @@ def main():
                         result = generate_observation_report(
                             **json.loads(item.arguments))
 
-                    # Add the function call output to the conversation
-                    openai_client.conversations.items.create(
-                        conversation_id=conversation.id,
-                        items=[{
-                            "type": "function_call_output",
-                            "call_id": item.call_id,
-                            "output": result,
-                        }],
-                    )
+                    # Accumulate function call output for the next iteration
+                    function_call_results.append({
+                        "type": "function_call_output",
+                        "call_id": item.call_id,
+                        "output": result,
+                    })
 
+            if not function_call_results:
+                print("No actionable output items. Exiting loop.")
+                break
+
+            # Pass all accumulated function results as input to the next call
+            next_input = function_call_results
 
     # Delete the agent when done
     project_client.agents.delete_version(
