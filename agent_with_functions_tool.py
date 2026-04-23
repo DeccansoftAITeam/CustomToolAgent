@@ -9,7 +9,6 @@ from azure.identity import DefaultAzureCredential
 from azure.ai.projects.models import PromptAgentDefinition, FunctionTool
 from functions import next_visible_event, calculate_observation_cost, generate_observation_report
 
-
 def main():
     # Clear the console
     os.system('cls' if os.name == 'nt' else 'clear')
@@ -185,7 +184,6 @@ def main():
     openai_client.close()
     project_client.close()
     credential.close()
-
 
 if __name__ == '__main__':
     main()
